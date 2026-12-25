@@ -1,6 +1,6 @@
 package br.com.acordaponto.adapter.in.web;
 
-import br.com.acordaponto.application.service.ArrivalPauseState;
+import br.com.acordaponto.application.service.PublishRetryState;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,26 +14,19 @@ import java.time.Instant;
 @Tag(name = "Estado do serviço")
 public class ServiceStateController {
 
-    private final ArrivalPauseState pauseState;
+    private final PublishRetryState retryState;
 
-    public ServiceStateController(ArrivalPauseState pauseState) {
-        this.pauseState = pauseState;
+    public ServiceStateController(PublishRetryState retryState) {
+        this.retryState = retryState;
     }
 
     @GetMapping
-    @Operation(summary = "Retorna o timestamp de pausa na chegada e o estado de deslocamento")
+    @Operation(summary = "Mostra se a publicação de eventos está esperando para tentar de novo")
     public ServiceStateResponse state() {
-        return new ServiceStateResponse(
-                pauseState.isPaused(),
-                pauseState.pausedAt(),
-                pauseState.lastMovementAt(),
-                pauseState.movementThresholdMeters());
+        PublishRetryState.Snapshot snapshot = retryState.snapshot();
+        return new ServiceStateResponse(snapshot.paused(), snapshot.pausedAt(), snapshot.retryAt());
     }
 
-    public record ServiceStateResponse(
-            boolean paused,
-            Instant pausedAt,
-            Instant lastMovementAt,
-            double movementThresholdMeters) {
+    public record ServiceStateResponse(boolean paused, Instant pausedAt, Instant retryAt) {
     }
 }

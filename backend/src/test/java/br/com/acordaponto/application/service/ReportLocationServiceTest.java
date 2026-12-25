@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,8 +35,7 @@ class ReportLocationServiceTest {
     private final ActiveWakeAlarmQuery alarms = mock(ActiveWakeAlarmQuery.class);
     private final ArrivalOutbox outbox = mock(ArrivalOutbox.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-    private final ArrivalPauseState pauseState = new ArrivalPauseState(clock, 30);
-    private final ReportLocationService service = new ReportLocationService(alarms, outbox, pauseState, clock);
+    private final ReportLocationService service = new ReportLocationService(alarms, outbox, clock);
 
     @BeforeEach
     void outboxAcceptsEveryArrival() {
@@ -45,7 +43,7 @@ class ReportLocationServiceTest {
     }
 
     @Test
-    void recordsArrivalAndPausesTheService() {
+    void recordsTheArrival() {
         WakeAlarm alarm = alarmAt("Casa", HOME);
         when(alarms.findActiveByUserId(USER)).thenReturn(List.of(alarm));
 
@@ -54,8 +52,6 @@ class ReportLocationServiceTest {
         AlarmArrived expected = new AlarmArrived(alarm.id(), USER, "Casa", NOW);
         assertEquals(List.of(expected), arrivals);
         verify(outbox).recordIfAlarmIsActive(expected);
-        assertTrue(pauseState.isPaused());
-        assertEquals(NOW, pauseState.pausedAt());
     }
 
     @Test
@@ -65,7 +61,6 @@ class ReportLocationServiceTest {
         assertTrue(service.report(new ReportLocationCommand(USER, FAR)).isEmpty());
 
         verify(outbox, never()).recordIfAlarmIsActive(any());
-        assertFalse(pauseState.isPaused());
     }
 
     @Test
@@ -73,7 +68,6 @@ class ReportLocationServiceTest {
         when(alarms.findActiveByUserId(USER)).thenReturn(List.of());
 
         assertTrue(service.report(new ReportLocationCommand(USER, HOME)).isEmpty());
-        assertFalse(pauseState.isPaused());
     }
 
     @Test
@@ -93,17 +87,6 @@ class ReportLocationServiceTest {
         when(outbox.recordIfAlarmIsActive(any())).thenReturn(false);
 
         assertTrue(service.report(new ReportLocationCommand(USER, HOME)).isEmpty());
-        assertFalse(pauseState.isPaused());
-    }
-
-    @Test
-    void movingAwayResumesTheService() {
-        pauseState.pauseOnArrival(HOME);
-        when(alarms.findActiveByUserId(USER)).thenReturn(List.of());
-
-        service.report(new ReportLocationCommand(USER, FAR));
-
-        assertFalse(pauseState.isPaused());
     }
 
     @Test
@@ -118,10 +101,9 @@ class ReportLocationServiceTest {
     @Test
     void requiresCommandAndDependencies() {
         assertThrows(NullPointerException.class, () -> service.report(null));
-        assertThrows(NullPointerException.class, () -> new ReportLocationService(null, outbox, pauseState, clock));
-        assertThrows(NullPointerException.class, () -> new ReportLocationService(alarms, null, pauseState, clock));
-        assertThrows(NullPointerException.class, () -> new ReportLocationService(alarms, outbox, null, clock));
-        assertThrows(NullPointerException.class, () -> new ReportLocationService(alarms, outbox, pauseState, null));
+        assertThrows(NullPointerException.class, () -> new ReportLocationService(null, outbox, clock));
+        assertThrows(NullPointerException.class, () -> new ReportLocationService(alarms, null, clock));
+        assertThrows(NullPointerException.class, () -> new ReportLocationService(alarms, outbox, null));
     }
 
     private static WakeAlarm alarmAt(String name, GeoPoint center) {

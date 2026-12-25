@@ -15,7 +15,6 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,7 +44,7 @@ class ArrivalFlowTest {
     private KafkaTemplate<Object, Object> kafka;
 
     @Test
-    void alarmRingsOnceAndTheEventIsPublishedAfterMovement() throws Exception {
+    void alarmRingsOnceAndTheEventIsPublishedWithoutMovement() throws Exception {
         when(kafka.send(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
         mvc.perform(post("/api/v1/alarms").contentType(MediaType.APPLICATION_JSON).content("""
                         {"userId":"%s","name":"Casa","latitude":-23.561414,"longitude":-46.655881,"radiusMeters":200}
@@ -56,13 +55,8 @@ class ArrivalFlowTest {
         report(-23.5614, 1);
         report(-23.5614, 0);
         mvc.perform(get("/api/v1/alarms").param("userId", USER)).andExpect(jsonPath("$").isEmpty());
-        mvc.perform(get("/api/v1/service-state")).andExpect(jsonPath("$.paused").value(true));
+        mvc.perform(get("/api/v1/service-state")).andExpect(jsonPath("$.paused").value(false));
 
-        // pausado na chegada: o evento espera na outbox
-        publisher.publishPending();
-        verify(kafka, never()).send(any(), any(), any());
-
-        report(-23.5650, 0);
         publisher.publishPending();
         publisher.publishPending();
         verify(kafka, times(1)).send(eq("alarm-arrived"), any(), any(AlarmArrived.class));
