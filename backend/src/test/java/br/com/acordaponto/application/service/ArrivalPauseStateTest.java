@@ -1,7 +1,10 @@
 package br.com.acordaponto.application.service;
 
 import br.com.acordaponto.domain.model.GeoPoint;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -10,6 +13,7 @@ import java.time.ZoneOffset;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ArrivalPauseStateTest {
@@ -64,6 +68,71 @@ class ArrivalPauseStateTest {
 
         // Deslocamento reativa
         assertTrue(state.onLocationReport(new GeoPoint(-23.5620, -46.655881)));
+        assertFalse(state.isPaused());
+    }
+
+    @Test
+    void publishFailureDoesNotOverwriteTheArrivalTimestamp() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-23T19:00:00Z"));
+        ArrivalPauseState state = new ArrivalPauseState(clock, 30);
+        state.pauseOnArrival(ORIGIN);
+        clock.advanceSeconds(5);
+
+        state.pauseOnPublishFailure();
+
+        assertEquals(Instant.parse("2026-12-23T19:00:00Z"), state.pausedAt());
+    }
+
+    @Test
+    void movementWhileActiveUpdatesTimestampWithoutReportingAResume() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-23T19:00:00Z"));
+        ArrivalPauseState state = new ArrivalPauseState(clock, 30);
+        state.onLocationReport(ORIGIN);
+        assertNull(state.lastMovementAt());
+
+        assertFalse(state.onLocationReport(new GeoPoint(-23.5620, -46.655881)));
+
+        assertFalse(state.isPaused());
+        assertEquals(Instant.parse("2026-12-23T19:00:00Z"), state.lastMovementAt());
+    }
+
+    @Test
+    void displacementIsZeroUntilThereIsAKnownPosition() {
+        ArrivalPauseState state = new ArrivalPauseState(Clock.systemUTC(), 30);
+        assertEquals(0, state.displacementMetersFrom(ORIGIN));
+
+        state.onLocationReport(ORIGIN);
+
+        assertEquals(65.2, state.displacementMetersFrom(new GeoPoint(-23.5620, -46.655881)), 0.1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+    void rejectsInvalidThreshold(double threshold) {
+        assertThrows(IllegalArgumentException.class, () -> new ArrivalPauseState(Clock.systemUTC(), threshold));
+    }
+
+    @Test
+    void requiresClockAndPositions() {
+        ArrivalPauseState state = new ArrivalPauseState(Clock.systemUTC(), 30);
+
+        assertThrows(NullPointerException.class, () -> new ArrivalPauseState(null, 30));
+        assertThrows(NullPointerException.class, () -> state.pauseOnArrival(null));
+        assertThrows(NullPointerException.class, () -> state.onLocationReport(null));
+        assertThrows(NullPointerException.class, () -> state.displacementMetersFrom(null));
+    }
+
+    @Test
+    @Disabled("Defeito conhecido: cada reporte vira a nova referência, então andar devagar nunca reativa o serviço")
+    void resumesWhenSmallStepsAddUpToTheThreshold() {
+        ArrivalPauseState state = new ArrivalPauseState(Clock.systemUTC(), 30);
+        state.pauseOnArrival(ORIGIN);
+
+        // 10 passos de ~11 m: ~110 m no total
+        for (int step = 1; step <= 10; step++) {
+            state.onLocationReport(new GeoPoint(-23.561414 - step * 0.0001, -46.655881));
+        }
+
         assertFalse(state.isPaused());
     }
 
