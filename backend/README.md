@@ -92,6 +92,8 @@ Quando há chegada, o alarme muda para `TRIGGERED`, um evento é gravado na outb
 mvn test
 ```
 
+Não precisa de Kafka nem de Redis: o banco é um SQLite em memória e o Kafka é um dublê. O relatório de cobertura (JaCoCo) sai em `target/site/jacoco/index.html`.
+
 ## Configuração
 
 Veja [`../docs/configuracao.md`](../docs/configuracao.md) para variáveis de ambiente e opções.
