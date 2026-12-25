@@ -27,7 +27,7 @@ src/main/java/br/com/acordaponto/
 - **Aplicação:** casos de uso e portas; depende apenas do domínio.
 - **Adaptadores:** implementam as portas (REST, SQLite, Kafka).
 - **Outbox:** a transição do alarme (`ACTIVE -> TRIGGERED`) e o evento são gravados na mesma transação SQLite. Um publicador agendado envia eventos pendentes ao Kafka e os marca como publicados. O envio é *at-least-once*; consumidores devem ser idempotentes.
-- **Pausa por timestamp:** ao confirmar a chegada (ou falhar a publicação), `ArrivalPauseState` registra `pausedAt` e suspende o publicador para evitar chamadas repetidas. O serviço só reativa quando um novo reporte de localização indica deslocamento >= `app.arrival.movement-threshold-meters` (padrão 30 m), registrando `lastMovementAt`.
+- **Nova tentativa com espera:** se a publicação falhar, `PublishRetryState` registra `pausedAt` e tenta de novo sozinho, com espera que dobra de `app.outbox.retry-initial-delay` (1 s) até `app.outbox.retry-max-delay` (60 s). Chegada e deslocamento de usuário não interferem no envio.
 
 > Redis está previsto como cache opcional, mas **não participa do fluxo atual**.
 
@@ -60,7 +60,7 @@ O backend usa SQLite local (`acorda-no-ponto.db`) por padrão.
 | `POST` | `/api/v1/alarms` | Cadastra um alarme/geofence |
 | `GET` | `/api/v1/alarms?userId={uuid}` | Lista alarmes ativos do usuário |
 | `POST` | `/api/v1/location-reports` | Avalia uma posição e dispara alarmes elegíveis |
-| `GET` | `/api/v1/service-state` | Retorna `paused`, `pausedAt`, `lastMovementAt` e o limiar de deslocamento |
+| `GET` | `/api/v1/service-state` | Retorna `paused`, `pausedAt` (primeira falha de envio) e `retryAt` (próxima tentativa) |
 
 Exemplo de cadastro:
 
@@ -84,7 +84,7 @@ Exemplo de reporte de localização:
 }
 ```
 
-Quando há chegada, o alarme muda para `TRIGGERED`, um evento é gravado na outbox, o serviço registra `pausedAt` e pausa o publicador; ao detectar deslocamento, ele reativa e volta a publicar no tópico `alarm-arrived`.
+Quando há chegada, o alarme muda para `TRIGGERED` e um evento é gravado na outbox; o publicador o envia ao tópico `alarm-arrived` na rodada seguinte.
 
 ## Testes
 

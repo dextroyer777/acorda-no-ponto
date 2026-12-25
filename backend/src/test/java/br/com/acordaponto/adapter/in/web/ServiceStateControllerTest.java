@@ -1,6 +1,6 @@
 package br.com.acordaponto.adapter.in.web;
 
-import br.com.acordaponto.application.service.ArrivalPauseState;
+import br.com.acordaponto.application.service.PublishRetryState;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -20,20 +20,19 @@ class ServiceStateControllerTest {
     @Autowired
     private MockMvc mvc;
     @MockitoBean
-    private ArrivalPauseState pauseState;
+    private PublishRetryState retryState;
 
     @Test
-    void showsThePause() throws Exception {
-        when(pauseState.isPaused()).thenReturn(true);
-        when(pauseState.pausedAt()).thenReturn(Instant.parse("2026-12-25T22:00:00Z"));
-        when(pauseState.lastMovementAt()).thenReturn(Instant.parse("2026-12-25T21:59:00Z"));
-        when(pauseState.movementThresholdMeters()).thenReturn(30.0);
+    void showsTheWaitForTheNextAttempt() throws Exception {
+        when(retryState.snapshot()).thenReturn(new PublishRetryState.Snapshot(
+                true,
+                Instant.parse("2026-12-25T22:00:00Z"),
+                Instant.parse("2026-12-25T22:00:08Z")));
 
         mvc.perform(get("/api/v1/service-state"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paused").value(true))
                 .andExpect(jsonPath("$.pausedAt").value("2026-12-25T22:00:00Z"))
-                .andExpect(jsonPath("$.lastMovementAt").value("2026-12-25T21:59:00Z"))
-                .andExpect(jsonPath("$.movementThresholdMeters").value(30.0));
+                .andExpect(jsonPath("$.retryAt").value("2026-12-25T22:00:08Z"));
     }
 }

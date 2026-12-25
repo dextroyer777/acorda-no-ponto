@@ -23,32 +23,20 @@ public class ReportLocationService implements ReportLocationUseCase {
 
     private final ActiveWakeAlarmQuery activeWakeAlarmQuery;
     private final ArrivalOutbox arrivalOutbox;
-    private final ArrivalPauseState pauseState;
     private final Clock clock;
 
     public ReportLocationService(
             ActiveWakeAlarmQuery activeWakeAlarmQuery,
             ArrivalOutbox arrivalOutbox,
-            ArrivalPauseState pauseState,
             Clock clock) {
         this.activeWakeAlarmQuery = Objects.requireNonNull(activeWakeAlarmQuery);
         this.arrivalOutbox = Objects.requireNonNull(arrivalOutbox);
-        this.pauseState = Objects.requireNonNull(pauseState);
         this.clock = Objects.requireNonNull(clock);
     }
 
     @Override
     public List<AlarmArrived> report(ReportLocationCommand command) {
         Objects.requireNonNull(command, "Location report is required");
-
-        double displacement = pauseState.displacementMetersFrom(command.position());
-        boolean resumed = pauseState.onLocationReport(command.position());
-        if (resumed) {
-            log.info("[{}] Deslocamento detectado ({} m): serviço ATIVADO às {}",
-                    Instant.now(clock),
-                    Math.round(displacement),
-                    pauseState.lastMovementAt());
-        }
 
         List<AlarmArrived> recordedArrivals = new ArrayList<>();
         for (WakeAlarm alarm : activeWakeAlarmQuery.findActiveByUserId(command.userId())) {
@@ -65,12 +53,7 @@ public class ReportLocationService implements ReportLocationUseCase {
         }
 
         if (!recordedArrivals.isEmpty()) {
-            pauseState.pauseOnArrival(command.position());
-            log.info("[{}] Chegada confirmada: {} alarme(s) disparado(s); serviço PAUSADO em {} — reativa somente com deslocamento >= {} m",
-                    Instant.now(clock),
-                    recordedArrivals.size(),
-                    pauseState.pausedAt(),
-                    pauseState.movementThresholdMeters());
+            log.info("Chegada confirmada: {} alarme(s) disparado(s)", recordedArrivals.size());
         }
         return List.copyOf(recordedArrivals);
     }

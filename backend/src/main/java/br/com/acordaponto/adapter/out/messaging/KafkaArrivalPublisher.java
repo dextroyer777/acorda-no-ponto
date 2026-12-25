@@ -1,7 +1,7 @@
 package br.com.acordaponto.adapter.out.messaging;
 
 import br.com.acordaponto.application.port.out.PendingArrivalEvents;
-import br.com.acordaponto.application.service.ArrivalPauseState;
+import br.com.acordaponto.application.service.PublishRetryState;
 import br.com.acordaponto.domain.event.AlarmArrived;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,23 +21,23 @@ public class KafkaArrivalPublisher {
 
     private final PendingArrivalEvents pendingEvents;
     private final KafkaTemplate<Object, Object> kafkaTemplate;
-    private final ArrivalPauseState pauseState;
+    private final PublishRetryState retryState;
     private final String topic;
 
     public KafkaArrivalPublisher(
             PendingArrivalEvents pendingEvents,
             KafkaTemplate<Object, Object> kafkaTemplate,
-            ArrivalPauseState pauseState,
+            PublishRetryState retryState,
             @Value("${app.kafka.alarm-arrived-topic:alarm-arrived}") String topic) {
         this.pendingEvents = pendingEvents;
         this.kafkaTemplate = kafkaTemplate;
-        this.pauseState = pauseState;
+        this.retryState = retryState;
         this.topic = topic;
     }
 
     @Scheduled(fixedDelayString = "${app.outbox.publish-delay-ms:1000}")
     public void publishPending() {
-        if (pauseState.isPaused()) {
+        if (!retryState.canPublish()) {
             return;
         }
         List<AlarmArrived> events = pendingEvents.findPending(50);
@@ -48,16 +48,14 @@ public class KafkaArrivalPublisher {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Interrupted while publishing alarm event", exception);
             } catch (ExecutionException | RuntimeException exception) {
-                pauseState.pauseOnPublishFailure();
-                log.warn("[{}] Publicação pausada em {}: falha ao enviar evento do alarme {} ({}). "
-                                + "O serviço só reativa quando houver deslocamento >= {} m.",
-                        Instant.now(),
-                        pauseState.pausedAt(),
+                retryState.onFailure();
+                log.warn("Falha ao enviar o evento do alarme {} ({}). Nova tentativa a partir de {}.",
                         event.alarmId(),
                         exception.getMessage(),
-                        pauseState.movementThresholdMeters());
+                        retryState.snapshot().retryAt());
                 return;
             }
+            retryState.onSuccess();
             pendingEvents.markPublished(event.alarmId(), Instant.now());
         }
     }

@@ -1,16 +1,17 @@
 package br.com.acordaponto.adapter.out.messaging;
 
 import br.com.acordaponto.application.port.out.PendingArrivalEvents;
-import br.com.acordaponto.application.service.ArrivalPauseState;
+import br.com.acordaponto.application.service.PublishRetryState;
 import br.com.acordaponto.domain.event.AlarmArrived;
-import br.com.acordaponto.domain.model.GeoPoint;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -32,13 +33,20 @@ import static org.mockito.Mockito.when;
 class KafkaArrivalPublisherTest {
 
     private static final String TOPIC = "alarm-arrived";
-    private static final GeoPoint HOME = new GeoPoint(-23.561414, -46.655881);
+    private static final Instant NOW = Instant.parse("2026-12-25T22:00:00Z");
 
     private final PendingArrivalEvents pending = mock(PendingArrivalEvents.class);
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<Object, Object> kafka = mock(KafkaTemplate.class);
-    private final ArrivalPauseState pauseState = new ArrivalPauseState(Clock.systemUTC(), 30);
-    private final KafkaArrivalPublisher publisher = new KafkaArrivalPublisher(pending, kafka, pauseState, TOPIC);
+    private final Clock clock = mock(Clock.class);
+    private final PublishRetryState retryState =
+            new PublishRetryState(clock, Duration.ofSeconds(1), Duration.ofSeconds(60));
+    private final KafkaArrivalPublisher publisher = new KafkaArrivalPublisher(pending, kafka, retryState, TOPIC);
+
+    @BeforeEach
+    void startTheClock() {
+        when(clock.instant()).thenReturn(NOW);
+    }
 
     @AfterEach
     void clearInterruption() {
@@ -60,7 +68,7 @@ class KafkaArrivalPublisherTest {
         order.verify(pending).markPublished(eq(first.alarmId()), any(Instant.class));
         order.verify(kafka).send(TOPIC, second.alarmId().toString(), second);
         order.verify(pending).markPublished(eq(second.alarmId()), any(Instant.class));
-        assertFalse(pauseState.isPaused());
+        assertFalse(retryState.snapshot().paused());
     }
 
     @Test
@@ -73,8 +81,8 @@ class KafkaArrivalPublisherTest {
     }
 
     @Test
-    void whilePausedDoesNotEvenReadTheOutbox() {
-        pauseState.pauseOnArrival(HOME);
+    void whileWaitingDoesNotEvenReadTheOutbox() {
+        retryState.onFailure();
 
         publisher.publishPending();
 
@@ -83,16 +91,20 @@ class KafkaArrivalPublisherTest {
     }
 
     @Test
-    void publishesAgainAfterMovement() {
+    void triesAgainByItselfWhenTheWaitEnds() {
         AlarmArrived event = event();
-        pauseState.pauseOnArrival(HOME);
         when(pending.findPending(50)).thenReturn(List.of(event));
-        sendSucceedsFor(event);
+        when(kafka.send(TOPIC, event.alarmId().toString(), event))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("sem broker")))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        publisher.publishPending();
+        verify(pending, never()).markPublished(any(), any());
 
-        pauseState.onLocationReport(new GeoPoint(-23.5620, -46.655881));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(1));
         publisher.publishPending();
 
         verify(pending).markPublished(eq(event.alarmId()), any(Instant.class));
+        assertFalse(retryState.snapshot().paused());
     }
 
     @Test
@@ -105,7 +117,7 @@ class KafkaArrivalPublisherTest {
 
         publisher.publishPending();
 
-        assertTrue(pauseState.isPaused());
+        assertTrue(retryState.snapshot().paused());
         verify(kafka, never()).send(TOPIC, second.alarmId().toString(), second);
         verify(pending, never()).markPublished(any(), any());
     }
@@ -118,7 +130,7 @@ class KafkaArrivalPublisherTest {
 
         publisher.publishPending();
 
-        assertTrue(pauseState.isPaused());
+        assertTrue(retryState.snapshot().paused());
         verify(pending, never()).markPublished(any(), any());
     }
 

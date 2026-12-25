@@ -34,12 +34,13 @@ Clone o repositório e garanta as dependências acima instaladas. Não há insta
 | `spring.data.redis.host` | `REDIS_HOST` | `localhost` | Host do Redis (não usado no fluxo atual) |
 | `spring.data.redis.port` | `REDIS_PORT` | `6379` | Porta do Redis (não usado no fluxo atual) |
 | `app.kafka.alarm-arrived-topic` | `ALARM_ARRIVED_TOPIC` | `alarm-arrived` | Tópico do evento de chegada |
-| `spring.kafka.producer.properties.max.block.ms` | `KAFKA_MAX_BLOCK_MS` | `3000` | Tempo máximo de bloqueio do produtor antes de falhar/pausar |
+| `spring.kafka.producer.properties.max.block.ms` | `KAFKA_MAX_BLOCK_MS` | `3000` | Tempo máximo de bloqueio do produtor antes de falhar |
 | `app.outbox.publish-delay-ms` | `OUTBOX_PUBLISH_DELAY_MS` | `1000` | Intervalo do poll da outbox (ms) |
-| `app.arrival.movement-threshold-meters` | `MOVEMENT_THRESHOLD_METERS` | `30` | Deslocamento mínimo (m) para reativar o serviço após a pausa na chegada |
+| `app.outbox.retry-initial-delay` | `OUTBOX_RETRY_INITIAL_DELAY` | `1s` | Espera depois da primeira falha de envio |
+| `app.outbox.retry-max-delay` | `OUTBOX_RETRY_MAX_DELAY` | `60s` | Teto da espera, que dobra a cada falha seguida |
 
 ## Observações
 
 - O SQLite é criado automaticamente no diretório de execução do backend.
-- Sem Kafka disponível, a API continua funcionando (cadastro/listagem/avaliação); ao chegar ou falhar a publicação, o serviço registra `pausedAt` e pausa o publicador (evitando chamadas repetidas) até detectar deslocamento >= `MOVEMENT_THRESHOLD_METERS`. Consulte `GET /api/v1/service-state`.
+- Sem Kafka disponível, a API continua funcionando (cadastro/listagem/avaliação). Os eventos ficam na outbox e o publicador tenta de novo sozinho, com espera de até `OUTBOX_RETRY_MAX_DELAY`. Consulte `GET /api/v1/service-state`.
 - O Redis está configurado apenas como ponto de extensão e não é necessário para rodar.
